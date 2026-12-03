@@ -889,6 +889,10 @@ export function OrganizersSection() {
     <Section id="organizers">
       <Reveal>
         <SectionHeading code="SYSTEM 07 / ORGANIZERS" title="The team behind APEX 1.0" />
+        <div className="mt-4 inline-flex items-center gap-2 rounded-full border border-primary/40 bg-primary/10 px-4 py-1.5 font-mono text-xs font-bold uppercase tracking-[0.18em] text-primary">
+          <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-hidden />
+          Organised by DevQuest Community
+        </div>
       </Reveal>
 
       {/* Mobile: Clean list with subtle hairlines */}
