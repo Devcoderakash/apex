@@ -237,6 +237,10 @@ export const FAQS = [
   },
 ];
 
+export const PARTNERS = [
+  { name: "Airawat TechWishdom", tier: "OFFICIAL PARTNER", initials: "AT" },
+];
+
 export const SPONSOR_TIERS = [
   { tier: "TITLE SPONSOR", slots: 1 },
   { tier: "GOLD PARTNER", slots: 3 },
