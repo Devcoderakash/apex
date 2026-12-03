@@ -1,12 +1,13 @@
 import { Link } from "@tanstack/react-router";
-import { type ReactNode, useState, useEffect } from "react";
-import { Lock, LogOut, ShieldCheck, KeyRound } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
+import { Eye, EyeOff, KeyRound, Lock, LogOut, Mail, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 
 import { SystemLabel } from "@/components/site/bits";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { loginAdmin, verifyAdminToken } from "@/lib/api";
 
 const ADMIN_NAV = [
   { to: "/admin", label: "OVERVIEW" },
@@ -15,36 +16,56 @@ const ADMIN_NAV = [
 
 export function AdminShell({ title, children }: { title: string; children: ReactNode }) {
   const [authToken, setAuthToken] = useState<string | null>(null);
-  const [passkeyInput, setPasskeyInput] = useState("");
+  const [checkingSession, setCheckingSession] = useState(true);
+  const [emailInput, setEmailInput] = useState("");
+  const [passwordInput, setPasswordInput] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [authenticating, setAuthenticating] = useState(false);
 
   useEffect(() => {
-    try {
-      const stored = sessionStorage.getItem("apex_admin_token");
-      if (stored) {
-        setAuthToken(stored);
+    let active = true;
+    async function restoreSession() {
+      try {
+        const stored = sessionStorage.getItem("apex_admin_token");
+        if (!stored) return;
+        await verifyAdminToken(stored);
+        if (active) setAuthToken(stored);
+      } catch {
+        try {
+          sessionStorage.removeItem("apex_admin_token");
+        } catch {}
+      } finally {
+        if (active) setCheckingSession(false);
       }
-    } catch {}
+    }
+    void restoreSession();
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!passkeyInput.trim()) {
-      toast.error("Please enter the administrator passkey.");
+    const email = emailInput.trim();
+    const password = passwordInput;
+    if (!email || !password) {
+      toast.error("Please enter both admin ID and password.");
       return;
     }
 
     setAuthenticating(true);
-    // Verified against default secret or configured passkey
-    const token = passkeyInput.trim();
     try {
+      const { token } = await loginAdmin({ email, password });
       sessionStorage.setItem("apex_admin_token", token);
       setAuthToken(token);
+      setPasswordInput("");
       toast.success("ADMINISTRATIVE ACCESS GRANTED", {
-        description: "Authenticated with server-side authorization check.",
+        description: "Signed session verified.",
       });
-    } catch {
-      toast.error("Failed to persist session");
+    } catch (err: any) {
+      toast.error("ACCESS DENIED", {
+        description: err?.message || "Invalid email or password.",
+      });
     } finally {
       setAuthenticating(false);
     }
@@ -55,11 +76,22 @@ export function AdminShell({ title, children }: { title: string; children: React
       sessionStorage.removeItem("apex_admin_token");
     } catch {}
     setAuthToken(null);
-    setPasskeyInput("");
+    setEmailInput("");
+    setPasswordInput("");
     toast.info("ADMIN SESSION TERMINATED", {
       description: "You have been logged out of the control console.",
     });
   };
+
+  if (checkingSession) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-4">
+        <div className="font-mono text-xs tracking-widest text-muted-foreground uppercase">
+          VERIFYING ADMIN SESSION...
+        </div>
+      </div>
+    );
+  }
 
   // If not authenticated, render strict administrative login gate
   if (!authToken) {
@@ -76,32 +108,60 @@ export function AdminShell({ title, children }: { title: string; children: React
                 APEX//1.0 ADMIN
               </h1>
               <p className="mt-2 text-xs text-muted-foreground leading-relaxed">
-                Authorized personnel only. Access attempts are monitored and cryptographically verified.
+                Authorized personnel only. Sign in with your administrator ID and password.
               </p>
             </div>
           </div>
 
           <form onSubmit={handleLogin} className="mt-6 space-y-4">
             <div>
-              <Label htmlFor="passkey" className="text-xs font-mono uppercase text-muted-foreground">
-                Administrator Passkey / Bearer Token
+              <Label htmlFor="admin-email" className="text-xs font-mono uppercase text-muted-foreground">
+                Admin ID (Email)
               </Label>
               <div className="relative mt-1.5">
                 <Input
-                  id="passkey"
-                  type="password"
+                  id="admin-email"
+                  type="email"
+                  autoComplete="username"
                   required
-                  value={passkeyInput}
-                  onChange={(e) => setPasskeyInput(e.target.value)}
-                  placeholder="Enter administrative passkey..."
+                  value={emailInput}
+                  onChange={(e) => setEmailInput(e.target.value)}
+                  placeholder="Enter admin email..."
                   className="font-mono text-xs pr-10"
                 />
-                <KeyRound className="absolute right-3 top-2.5 h-4 w-4 text-muted-foreground/60" />
+                <Mail className="absolute right-3 top-2.5 h-4 w-4 text-muted-foreground/60" />
+              </div>
+            </div>
+
+            <div>
+              <Label htmlFor="admin-password" className="text-xs font-mono uppercase text-muted-foreground">
+                Password
+              </Label>
+              <div className="relative mt-1.5">
+                <Input
+                  id="admin-password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
+                  required
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  placeholder="Enter password..."
+                  className="font-mono text-xs pr-16"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  className="absolute right-8 top-2.5 text-muted-foreground/70 hover:text-foreground transition-colors"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+                <KeyRound className="absolute right-2.5 top-2.5 h-4 w-4 text-muted-foreground/60 pointer-events-none" />
               </div>
             </div>
 
             <Button type="submit" disabled={authenticating} className="w-full font-mono text-xs tracking-wider">
-              {authenticating ? "AUTHENTICATING..." : "VERIFY & ENTER CONSOLE →"}
+              {authenticating ? "AUTHENTICATING..." : "SIGN IN TO CONSOLE →"}
             </Button>
           </form>
 
@@ -148,7 +208,7 @@ export function AdminShell({ title, children }: { title: string; children: React
           <div className="flex items-center gap-2.5">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 font-mono text-[0.62rem] text-emerald-400">
               <ShieldCheck className="h-3 w-3" />
-              AUTHENTICATED (RBAC)
+              AUTHENTICATED
             </span>
             <Button
               variant="outline"

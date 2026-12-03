@@ -13,6 +13,10 @@ import {
   type ApexRegistrationRecord,
 } from "../services/registration.service.js";
 import { sendRegistrationConfirmationEmail } from "../services/email.service.js";
+import {
+  issueAdminSessionToken,
+  verifyAdminCredentials,
+} from "../middleware/auth.middleware.js";
 import { errorResponse, successResponse } from "../utils/response.js";
 
 const PPT_BUCKET = "apex-presentations";
@@ -88,7 +92,7 @@ function normalizeRegistrationRow(row: any) {
 export async function getRegistrations(req: Request, res: Response) {
   try {
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
-    const limit = Math.min(200, Math.max(1, parseInt(req.query.limit as string) || 50));
+    const limit = Math.min(500, Math.max(1, parseInt(req.query.limit as string) || 50));
     const offset = (page - 1) * limit;
     const q = (req.query.q as string)?.trim();
     const paymentStatus = req.query.payment_status as string;
@@ -294,45 +298,225 @@ export async function getTeamPptSignedUrl(req: Request, res: Response) {
   }
 }
 
+const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+const MAX_LOGIN_ATTEMPTS = 5;
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+
+/**
+ * POST /api/admin/login
+ * Authenticates admin with email + password and issues an HMAC-signed session token.
+ */
+export async function loginAdmin(req: Request, res: Response) {
+  const clientIp = req.ip || req.socket.remoteAddress || "unknown";
+  const now = Date.now();
+  const entry = loginAttempts.get(clientIp);
+
+  if (entry && entry.resetAt > now && entry.count >= MAX_LOGIN_ATTEMPTS) {
+    return errorResponse(res, "Too many failed login attempts. Try again later.", 429);
+  }
+  if (entry && entry.resetAt <= now) {
+    loginAttempts.delete(clientIp);
+  }
+
+  const email = typeof req.body?.email === "string" ? req.body.email.trim() : "";
+  const password = typeof req.body?.password === "string" ? req.body.password : "";
+
+  if (!verifyAdminCredentials(email, password)) {
+    const current = loginAttempts.get(clientIp);
+    loginAttempts.set(clientIp, {
+      count: (current && current.resetAt > now ? current.count : 0) + 1,
+      resetAt: current && current.resetAt > now ? current.resetAt : now + LOGIN_WINDOW_MS,
+    });
+    return errorResponse(res, "Invalid email or password", 401);
+  }
+
+  loginAttempts.delete(clientIp);
+  const session = issueAdminSessionToken();
+  return successResponse(res, {
+    authenticated: true,
+    token: session.token,
+    expiresInSec: session.expiresInSec,
+  });
+}
+
+/**
+ * GET /api/admin/verify
+ * Confirms the caller's admin session token, passkey, or JWT passed authenticateAdmin middleware.
+ */
+export async function verifyAdmin(_req: Request, res: Response) {
+  return successResponse(res, { authenticated: true });
+}
+
 /**
  * GET /api/admin/stats
+ * Returns aggregate metrics, daily registration activity, distributions, and recent activity feed.
  */
 export async function getStats(_req: Request, res: Response) {
   try {
-    let teamList: any[] = [];
+    let rawList: any[] = [];
 
     const { data: regs, error: regErr } = await supabase
       .from("apex_registrations")
-      .select("id, r_id, review_status, registration_status, payment_status, team_size, amount_paid");
+      .select("*")
+      .order("created_at", { ascending: false });
 
     if (!regErr && regs && regs.length > 0) {
-      teamList = regs;
+      rawList = regs;
     } else {
       const { data: teams, error: teamErr } = await supabase
         .from("teams")
-        .select("id, status, payment_status, team_size");
-      teamList = (!teamErr && teams) ? teams : getAllStoredTeams();
+        .select("*")
+        .order("created_at", { ascending: false });
+      rawList = !teamErr && teams && teams.length > 0 ? teams : getAllStoredTeams();
     }
 
+    const teamList = rawList.map(normalizeRegistrationRow);
+
+    const nowMs = Date.now();
+    const oneDayAgoMs = nowMs - 24 * 60 * 60 * 1000;
+    const sevenDaysAgoMs = nowMs - 7 * 24 * 60 * 60 * 1000;
+
     const totalTeams = teamList.length;
-    const paidTeams = teamList.filter((t) => t.payment_status === "paid").length;
-    const approvedTeams = teamList.filter(
+    const paidList = teamList.filter((t) => t.payment_status === "paid");
+    const paidTeams = paidList.length;
+    const unpaidTeams = totalTeams - paidTeams;
+    const totalRevenueInr = paidList.reduce(
+      (acc, t) => acc + (Number(t.payment_amount) || REGISTRATION_FEE_INR),
+      0
+    );
+
+    const shortlistedTeams = teamList.filter(
       (t) => t.review_status === "shortlisted" || t.status === "approved"
     ).length;
-    const pendingTeams = teamList.filter(
-      (t) => (t.review_status || t.status || "pending") === "pending"
+    const rejectedTeams = teamList.filter(
+      (t) => t.review_status === "rejected" || t.status === "rejected"
     ).length;
+    const pendingTeams = Math.max(0, totalTeams - shortlistedTeams - rejectedTeams);
     const totalParticipants = teamList.reduce(
       (acc, t) => acc + (Number(t.team_size) || 1),
       0
     );
 
+    let registrationsToday = 0;
+    let registrationsLast7Days = 0;
+    const dailyMap: Record<
+      string,
+      { date: string; label: string; registrations: number; participants: number; revenue: number }
+    > = {};
+    const domainCounts: Record<string, number> = {};
+    const collegeStats: Record<string, { college: string; teams: number; participants: number }> = {};
+
+    for (const t of teamList) {
+      const createdMs = t.created_at ? new Date(t.created_at).getTime() : 0;
+      if (createdMs && !Number.isNaN(createdMs)) {
+        if (createdMs >= oneDayAgoMs) registrationsToday += 1;
+        if (createdMs >= sevenDaysAgoMs) registrationsLast7Days += 1;
+
+        const isoDay = new Date(createdMs).toISOString().slice(0, 10);
+        if (!dailyMap[isoDay]) {
+          const d = new Date(createdMs);
+          dailyMap[isoDay] = {
+            date: isoDay,
+            label: d.toLocaleDateString("en-IN", { day: "2-digit", month: "short" }),
+            registrations: 0,
+            participants: 0,
+            revenue: 0,
+          };
+        }
+        dailyMap[isoDay].registrations += 1;
+        dailyMap[isoDay].participants += Number(t.team_size) || 1;
+        if (t.payment_status === "paid") {
+          dailyMap[isoDay].revenue += Number(t.payment_amount) || REGISTRATION_FEE_INR;
+        }
+      }
+
+      const domain = (t.preferred_domain || "").trim() || "Open Innovation";
+      domainCounts[domain] = (domainCounts[domain] || 0) + 1;
+
+      const college = (t.college_organization || t.college || "").trim() || "Not Specified";
+      if (!collegeStats[college]) {
+        collegeStats[college] = { college, teams: 0, participants: 0 };
+      }
+      collegeStats[college].teams += 1;
+      collegeStats[college].participants += Number(t.team_size) || 1;
+    }
+
+    const teamSizeDistribution = [1, 2, 3, 4].map((size) => ({
+      size,
+      label: size === 1 ? "1 (Solo)" : `${size} Members`,
+      teams: teamList.filter((t) => Number(t.team_size) === size).length,
+    }));
+
+    const domainDistribution = Object.entries(domainCounts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 8)
+      .map(([domain, teams]) => ({ domain, teams }));
+
+    const topColleges = Object.values(collegeStats)
+      .sort((a, b) => b.teams - a.teams)
+      .slice(0, 6);
+
+    const dailyActivity = Object.values(dailyMap)
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .slice(-14);
+
+    const recentActivity = teamList
+      .slice()
+      .sort(
+        (a, b) =>
+          new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+      )
+      .slice(0, 15)
+      .map((t) => ({
+        id: t.id,
+        r_id: t.r_id || t.player_id || "APEX-PENDING",
+        team_name: t.team_name,
+        leader_name: t.team_leader_name || t.leader_name || "",
+        email: t.email,
+        phone: t.phone,
+        college: t.college_organization || t.college || "",
+        team_size: Number(t.team_size) || 1,
+        preferred_domain: t.preferred_domain || "Open Innovation",
+        payment_status: t.payment_status || "paid",
+        payment_amount: Number(t.payment_amount) || REGISTRATION_FEE_INR,
+        review_status: t.review_status || "pending",
+        idea_drive_link: t.idea_drive_link || t.ppt_url || null,
+        created_at: t.created_at,
+      }));
+
+    // Optional email delivery summary
+    let emailsSent = 0;
+    let emailsFailed = 0;
+    try {
+      const { data: emailRows } = await supabase
+        .from("registration_emails")
+        .select("status")
+        .eq("email_type", "registration_confirmation");
+      if (Array.isArray(emailRows)) {
+        emailsSent = emailRows.filter((e) => e.status === "sent").length;
+        emailsFailed = emailRows.filter((e) => e.status === "failed").length;
+      }
+    } catch {}
+
     return successResponse(res, {
       totalTeams,
       paidTeams,
-      approvedTeams,
+      unpaidTeams,
+      totalRevenueInr,
+      approvedTeams: shortlistedTeams,
+      shortlistedTeams,
       pendingTeams,
+      rejectedTeams,
       totalParticipants,
+      registrationsToday,
+      registrationsLast7Days,
+      emailsSent,
+      emailsFailed,
+      teamSizeDistribution,
+      domainDistribution,
+      topColleges,
+      dailyActivity,
+      recentActivity,
     });
   } catch (err: any) {
     return errorResponse(res, err.message, 500);

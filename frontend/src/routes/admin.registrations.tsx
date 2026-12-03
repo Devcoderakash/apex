@@ -91,7 +91,7 @@ function Registrations() {
     queryKey: ["admin", "registrations"],
     queryFn: async (): Promise<Registration[]> => {
       try {
-        const teams = await getAdminRegistrations();
+        const teams = await getAdminRegistrations({ limit: 500 });
         return (teams ?? []) as Registration[];
       } catch (backendErr) {
         // Fallback to direct supabase client
@@ -248,7 +248,7 @@ function Registrations() {
             if (h === "payment_amount") {
               val = (r as any).payment_amount !== undefined
                 ? (r as any).payment_amount
-                : ((r as any).amount_paid ? (r as any).amount_paid / 100 : 10);
+                : ((r as any).amount_paid ? (r as any).amount_paid / 100 : 199);
             }
             if (h === "idea_drive_link") val = r.idea_drive_link || r.ppt_url;
             return `"${String(val ?? "").replace(/"/g, '""')}"`;
@@ -402,7 +402,7 @@ function Registrations() {
                       <div className="flex flex-col gap-1 items-start">
                         <StatusChip status={(t.payment_status as any) || "paid"} />
                         <span className="font-mono text-[0.65rem] text-muted-foreground">
-                          ₹{t.payment_amount !== undefined ? t.payment_amount : ((t as any).amount_paid ? (t as any).amount_paid / 100 : 10)}
+                          ₹{t.payment_amount !== undefined ? t.payment_amount : ((t as any).amount_paid ? (t as any).amount_paid / 100 : 199)}
                         </span>
                       </div>
                     </td>

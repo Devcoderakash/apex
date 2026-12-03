@@ -27,6 +27,12 @@ export const config = {
     webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || process.env.RAZORPAY_KEY_SECRET || "",
   },
   adminApiKey: process.env.ADMIN_API_KEY || "apex_admin_secret_2026",
+  adminEmail: (process.env.ADMIN_EMAIL || "").trim().toLowerCase(),
+  adminPassword: process.env.ADMIN_PASSWORD || "",
+  adminSessionSecret:
+    process.env.ADMIN_SESSION_SECRET ||
+    process.env.ADMIN_API_KEY ||
+    "apex_admin_session_secret_2026",
   cronSecret: process.env.CRON_SECRET || "",
   email: {
     senderName: process.env.EMAIL_SENDER_NAME || "APEX 1.0 Team",

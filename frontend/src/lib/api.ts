@@ -286,6 +286,46 @@ export async function getRegistrationStatus(
 }
 
 /**
+ * Admin: authenticate with email + password and receive a signed session token.
+ */
+export async function loginAdmin(credentials: {
+  email: string;
+  password: string;
+}): Promise<{ token: string; expiresInSec: number }> {
+  const response = await fetch(`${API_BASE_URL}/api/admin/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(credentials),
+  });
+  const contentType = response.headers.get("content-type") || "";
+  const json = contentType.includes("application/json") ? await response.json() : {};
+
+  if (!response.ok || !json?.token) {
+    throw new Error(json?.error || "Invalid email or password");
+  }
+  return { token: json.token, expiresInSec: json.expiresInSec || 43200 };
+}
+
+/**
+ * Admin: verify session token against backend.
+ */
+export async function verifyAdminToken(token: string): Promise<boolean> {
+  const response = await fetch(`${API_BASE_URL}/api/admin/verify`, {
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  if (response.ok) {
+    return true;
+  }
+  if (response.status === 401 || response.status === 403) {
+    throw new Error("Invalid administrative passkey.");
+  }
+  throw new Error(`Verification failed (${response.status})`);
+}
+
+/**
  * Admin: fetch registrations with server-side pagination, search, and filtering.
  */
 export async function getAdminRegistrations(params?: {
@@ -298,7 +338,7 @@ export async function getAdminRegistrations(params?: {
 }): Promise<any[]> {
   const query = new URLSearchParams();
   if (params?.page) query.set("page", String(params.page));
-  if (params?.limit) query.set("limit", String(params.limit));
+  query.set("limit", String(params?.limit ?? 500));
   if (params?.q) query.set("q", params.q);
   if (params?.payment_status && params.payment_status !== "all") {
     query.set("payment_status", params.payment_status);
@@ -315,6 +355,9 @@ export async function getAdminRegistrations(params?: {
     const response = await fetch(`${API_BASE_URL}/api/admin/registrations${qs ? `?${qs}` : ""}`, {
       headers: getAdminHeaders(),
     });
+    if (response.status === 401 || response.status === 403) {
+      throw new Error("Unauthorized: Please re-authenticate with a valid admin passkey.");
+    }
     if (response.ok) {
       const contentType = response.headers.get("content-type") || "";
       if (contentType.includes("application/json")) {
@@ -322,17 +365,28 @@ export async function getAdminRegistrations(params?: {
         return json.data ?? json;
       }
     }
-  } catch {}
+  } catch (err: any) {
+    if (err?.message?.startsWith("Unauthorized")) throw err;
+  }
 
   const { data, error } = await supabase
+    .from("apex_registrations")
+    .select("*")
+    .order("created_at", { ascending: false });
+
+  if (!error && data) {
+    return data;
+  }
+
+  const { data: legacyData, error: legacyErr } = await supabase
     .from("teams")
     .select("*, team_members(*)")
     .order("created_at", { ascending: false });
 
-  if (error) {
-    throw new Error(error.message || "Failed to fetch registrations");
+  if (legacyErr) {
+    throw new Error(legacyErr.message || "Failed to fetch registrations");
   }
-  return data ?? [];
+  return legacyData ?? [];
 }
 
 /**
@@ -460,20 +514,59 @@ export async function deleteAdminTeam(id: string): Promise<any> {
   return { success: true };
 }
 
-/**
- * Admin: get aggregate event stats.
- */
-export async function getAdminStats(): Promise<{
+export interface AdminStatsResponse {
   totalTeams: number;
   paidTeams: number;
+  unpaidTeams?: number;
+  totalRevenueInr?: number;
   approvedTeams: number;
+  shortlistedTeams?: number;
   pendingTeams: number;
+  rejectedTeams?: number;
   totalParticipants: number;
-}> {
+  registrationsToday?: number;
+  registrationsLast7Days?: number;
+  emailsSent?: number;
+  emailsFailed?: number;
+  teamSizeDistribution?: { size: number; label: string; teams: number }[];
+  domainDistribution?: { domain: string; teams: number }[];
+  topColleges?: { college: string; teams: number; participants: number }[];
+  dailyActivity?: {
+    date: string;
+    label: string;
+    registrations: number;
+    participants: number;
+    revenue: number;
+  }[];
+  recentActivity?: {
+    id: string;
+    r_id: string;
+    team_name: string;
+    leader_name: string;
+    email: string;
+    phone: string;
+    college: string;
+    team_size: number;
+    preferred_domain: string;
+    payment_status: string;
+    payment_amount: number;
+    review_status: string;
+    idea_drive_link: string | null;
+    created_at: string;
+  }[];
+}
+
+/**
+ * Admin: get aggregate event stats and overall registration activity.
+ */
+export async function getAdminStats(): Promise<AdminStatsResponse> {
   try {
     const response = await fetch(`${API_BASE_URL}/api/admin/stats`, {
       headers: getAdminHeaders(),
     });
+    if (response.status === 401 || response.status === 403) {
+      throw new Error("Unauthorized: Invalid admin session.");
+    }
     if (response.ok) {
       const contentType = response.headers.get("content-type") || "";
       if (contentType.includes("application/json")) {
@@ -481,22 +574,58 @@ export async function getAdminStats(): Promise<{
         return json.data ?? json;
       }
     }
-  } catch {}
+  } catch (err: any) {
+    if (err?.message?.startsWith("Unauthorized")) throw err;
+  }
 
-  const { data: teams } = await supabase.from("teams").select("payment_status, status, team_size");
-  const all = teams || [];
+  const all = await getAdminRegistrations({ limit: 500 });
+  const nowMs = Date.now();
+  const oneDayAgoMs = nowMs - 24 * 60 * 60 * 1000;
+  const sevenDaysAgoMs = nowMs - 7 * 24 * 60 * 60 * 1000;
+
   const totalTeams = all.length;
-  const paidTeams = all.filter((t: any) => t.payment_status === "paid").length;
-  const approvedTeams = all.filter((t: any) => t.status === "approved").length;
-  const pendingTeams = all.filter((t: any) => t.status === "pending").length;
-  const totalParticipants = all.reduce((sum: number, t: any) => sum + (t.team_size || 2), 0);
+  const paidList = all.filter((t: any) => (t.payment_status || "paid") === "paid");
+  const paidTeams = paidList.length;
+  const totalRevenueInr = paidList.reduce(
+    (sum: number, t: any) =>
+      sum +
+      (t.amount_paid
+        ? t.amount_paid / 100
+        : t.payment_amount
+          ? t.payment_amount >= 100
+            ? t.payment_amount / 100
+            : t.payment_amount
+          : 199),
+    0,
+  );
+  const shortlistedTeams = all.filter(
+    (t: any) => t.review_status === "shortlisted" || t.status === "approved",
+  ).length;
+  const rejectedTeams = all.filter(
+    (t: any) => t.review_status === "rejected" || t.status === "rejected",
+  ).length;
+  const pendingTeams = Math.max(0, totalTeams - shortlistedTeams - rejectedTeams);
+  const totalParticipants = all.reduce(
+    (sum: number, t: any) => sum + (Number(t.team_size) || 1),
+    0,
+  );
 
   return {
     totalTeams,
     paidTeams,
-    approvedTeams,
+    unpaidTeams: totalTeams - paidTeams,
+    totalRevenueInr,
+    approvedTeams: shortlistedTeams,
+    shortlistedTeams,
     pendingTeams,
+    rejectedTeams,
     totalParticipants,
+    registrationsToday: all.filter(
+      (t: any) => t.created_at && new Date(t.created_at).getTime() >= oneDayAgoMs,
+    ).length,
+    registrationsLast7Days: all.filter(
+      (t: any) => t.created_at && new Date(t.created_at).getTime() >= sevenDaysAgoMs,
+    ).length,
   };
 }
 
