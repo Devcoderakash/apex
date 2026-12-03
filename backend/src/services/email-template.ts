@@ -149,6 +149,9 @@ export function generateRegistrationConfirmationEmail(data: EmailRegistrationDat
                     <div style="margin-top: 5px; font-size: 10px; font-weight: 700; letter-spacing: 3px; color: #9CA3AF; text-transform: uppercase;">
                       NATIONAL STUDENT HACKATHON · BHOPAL
                     </div>
+                    <div style="margin-top: 6px; font-size: 10px; font-weight: 700; letter-spacing: 2px; color: #00E5FF; text-transform: uppercase;">
+                      ORGANISED BY DEVQUEST COMMUNITY
+                    </div>
                   </td>
                 </tr>
               </table>
@@ -424,6 +427,40 @@ export function generateRegistrationConfirmationEmail(data: EmailRegistrationDat
             </td>
           </tr>
 
+          <!-- WHATSAPP COMMUNITY INVITATION CARD -->
+          <tr>
+            <td style="padding: 0 32px 20px 32px;" class="mobile-padding">
+              <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color: #171520; border: 1px solid #10B981; border-radius: 10px; overflow: hidden;">
+                <tr>
+                  <td style="padding: 14px 20px; background-color: #1D1A29; border-bottom: 1px solid #2A2438;">
+                    <span style="font-size: 11px; font-weight: 800; letter-spacing: 2px; color: #25D366; text-transform: uppercase;">
+                      &#128172; OFFICIAL WHATSAPP COMMUNITY INVITATION
+                    </span>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding: 18px 20px;">
+                    <div style="font-size: 13px; color: #E5E7EB; line-height: 21px; margin-bottom: 14px;">
+                      Join the official <strong>APEX 1.0</strong> participant WhatsApp community — <strong style="color: #FFFFFF;">Organised by DevQuest Community</strong> — for real-time announcements, Round 1 updates, mentor support, and event coordination.
+                    </div>
+                    <table role="presentation" border="0" cellpadding="0" cellspacing="0" style="margin: 6px 0 14px 0;">
+                      <tr>
+                        <td align="center" style="border-radius: 8px; background: linear-gradient(135deg, #25D366 0%, #128C7E 100%);">
+                          <a href="https://chat.whatsapp.com/IpInvScNCmCCc5RTCbulRu?mode=gi_t" target="_blank" class="mobile-btn" style="display: inline-block; padding: 12px 24px; font-size: 13px; font-weight: 800; letter-spacing: 1px; color: #FFFFFF; text-decoration: none; border-radius: 8px; text-transform: uppercase;">
+                            JOIN WHATSAPP COMMUNITY &rarr;
+                          </a>
+                        </td>
+                      </tr>
+                    </table>
+                    <div style="font-size: 11px; color: #9CA3AF; word-break: break-all;">
+                      Invitation Link: <a href="https://chat.whatsapp.com/IpInvScNCmCCc5RTCbulRu?mode=gi_t" target="_blank" style="color: #25D366; text-decoration: underline;">https://chat.whatsapp.com/IpInvScNCmCCc5RTCbulRu?mode=gi_t</a>
+                    </div>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
           <!-- BRANDED FOOTER -->
           <tr>
             <td style="padding: 28px 32px 32px 32px; background-color: #0E0C13; border-top: 1px solid #252131; text-align: center;" class="mobile-padding">
@@ -434,7 +471,7 @@ export function generateRegistrationConfirmationEmail(data: EmailRegistrationDat
                 BUILD &#183; SOLVE &#183; INNOVATE &#183; TOGETHER
               </div>
               <div style="margin-top: 16px; font-size: 11px; color: #6B7280; line-height: 18px;">
-                APEX 1.0 Organizing Team &#183; Bhopal, Madhya Pradesh<br />
+                Organised by <strong style="color: #D1D5DB;">DevQuest Community</strong> &#183; APEX 1.0 Organizing Team &#183; Bhopal, Madhya Pradesh<br />
                 Official Website: <a href="https://apexhack.online" style="color: #00E5FF; text-decoration: none;">https://apexhack.online</a><br />
                 Support Email: <a href="mailto:apexhackathon2k26@gmail.com" style="color: #FF1744; text-decoration: none;">apexhackathon2k26@gmail.com</a>
               </div>
@@ -456,6 +493,7 @@ export function generateRegistrationConfirmationEmail(data: EmailRegistrationDat
   // Comprehensive plain-text fallback
   const text = `==================================================
 APEX 1.0 — STUDENT HACKATHON · BHOPAL
+ORGANISED BY DEVQUEST COMMUNITY
 YOU'RE OFFICIALLY REGISTERED!
 ==================================================
 
@@ -511,11 +549,18 @@ NEXT STEPS & SCHEDULE
 3. Grand Finale Hackathon (TBA — Bhopal, Madhya Pradesh)
    Shortlisted teams convene in Bhopal, Madhya Pradesh to build, demo live prototypes, and compete for top prizes.
 
+--------------------------------------------------
+JOIN OFFICIAL WHATSAPP COMMUNITY
+--------------------------------------------------
+Organised by DevQuest Community
+Join the official APEX 1.0 participant WhatsApp group for real-time announcements, Round 1 updates, and mentor support:
+https://chat.whatsapp.com/IpInvScNCmCCc5RTCbulRu?mode=gi_t
+
 ==================================================
 ONE IDEA. NO LIMITS.
 BUILD · SOLVE · INNOVATE · TOGETHER
 
-APEX 1.0 Organizing Team · Bhopal, Madhya Pradesh
+Organised by DevQuest Community · APEX 1.0 Organizing Team · Bhopal, Madhya Pradesh
 Official Website: https://apexhack.online
 Support Email   : apexhackathon2k26@gmail.com
 ==================================================`;
